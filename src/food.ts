@@ -28,9 +28,42 @@ export const units: Record<string, [string, number]> = {
   Kakaw: ["g", 0.7],
   Asukal: ["tbsp", 2],
 };
-export const prices = Object.fromEntries(
+export const originalPrices = Object.fromEntries(
   Object.entries(units).map(([k, v]) => [k, v[1]]),
 );
+
+export const market: Record<string, [number, string]> = {
+  Itlog: [8.79, "Large white"],
+  Kamatis: [5.29, "₱84.57/kg · 16 per kg"],
+  Sibuyas: [11, "Local red · ₱153.99/kg · 14 per kg"],
+  Bawang: [1.58, "Local · ₱395.77/kg · 4 g"],
+  Mantika: [1.53, "Palm · ₱101.98/L · 15 ml"],
+  Bigas: [0.04892, "Well milled"],
+  Monggo: [0.14546, "Dried green"],
+  Talong: [13.22, "₱88.11/kg · 150 g"],
+  Manok: [0.20309, "Whole chicken rate"],
+  Baboy: [0.31366, "Local kasim before grinding"],
+  Sayote: [18.15, "₱51.85/kg · 350 g"],
+  Luya: [0.18065, "Local"],
+  Patatas: [13.52, "₱148.68/kg · 11 per kg"],
+  Kalabasa: [0.06091, "Squash"],
+  Sitaw: [0.13184, "Pole sitao"],
+  Galunggong: [0.3048, "Local, fresh or chilled"],
+  Asukal: [1.02, "Refined · ₱81.49/kg · 12.5 g"],
+};
+export const prices: MapNum = {
+  ...originalPrices,
+  ...Object.fromEntries(Object.entries(market).map(([k, v]) => [k, v[0]])),
+};
+export const scale = (k: string) => (units[k][0] === "g" ? 1000 : 1);
+export function migratePrices(saved: MapNum) {
+  return Object.fromEntries(
+    Object.entries(prices).map(([k, v]) => [
+      k,
+      saved[k] === originalPrices[k] ? v : (saved[k] ?? v),
+    ]),
+  );
+}
 function dish(
   name: string,
   icon: string,
@@ -175,29 +208,30 @@ export function quantities(list: Recipe[], people: number) {
     }
   return sum;
 }
-export function cost(items: MapNum, p: MapNum) {
-  return (
-    Math.round(
-      Object.entries(items).reduce((a, [k, n]) => a + n * p[k], 0) * 100,
-    ) / 100
+// Keep half-gram portions at full precision until checkout.
+const precision = 1_000_000;
+function subtotal(items: MapNum, p: MapNum) {
+  return Math.round(
+    Object.entries(items).reduce((a, [k, n]) => a + n * p[k], 0) * precision,
   );
 }
+export function cost(items: MapNum, p: MapNum) {
+  return Math.round(subtotal(items, p) / 10000) / 100;
+}
 export function weekly(limit: number, people: number, p: MapNum) {
-  const cents = recipes.map((r) =>
-    Math.round(cost(quantities([r], people), p) * 100),
-  );
+  const amounts = recipes.map((r) => subtotal(quantities([r], people), p));
   const choices = Array.from({ length: 21 }, (_, i) =>
     recipes
       .map((_, j) => j)
       .filter((j) => recipes[j].breakfast === (i % 3 === 0))
-      .sort((a, b) => cents[a] - cents[b]),
+      .sort((a, b) => amounts[a] - amounts[b]),
   );
-  const minimum = choices.reduce((a, c) => a + cents[c[0]], 0);
-  let spare = limit * 100 - minimum;
+  const minimum = choices.reduce((a, c) => a + amounts[c[0]], 0);
+  let spare = limit * precision - minimum;
   const plan: number[] = [];
   if (spare >= 0)
     choices.forEach((c, i) => {
-      const extra = (j: number) => cents[j] - cents[c[0]];
+      const extra = (j: number) => amounts[j] - amounts[c[0]];
       const count = (j: number) => plan.filter((x) => x === j).length;
       const pick = c
         .filter((j) => extra(j) <= spare)
@@ -211,5 +245,5 @@ export function weekly(limit: number, people: number, p: MapNum) {
       plan.push(pick);
       spare -= extra(pick);
     });
-  return { plan, minimum: minimum / 100 };
+  return { plan, minimum: Math.ceil(minimum / 10000) / 100 };
 }

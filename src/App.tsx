@@ -16,6 +16,9 @@ import {
 import {
   recipes,
   prices,
+  market,
+  scale,
+  migratePrices,
   units,
   quantities,
   cost,
@@ -39,6 +42,7 @@ const meals = ["Breakfast", "Lunch", "Dinner"];
 const slots = days.flatMap((d) => meals.map((m) => d + " · " + m));
 const initial = {
   people: 2,
+  priceVersion: 2,
   p: prices,
   plan: Array<number>(21).fill(-1),
   checked: [] as string[],
@@ -47,7 +51,11 @@ const initial = {
 const key = "ulam-v1";
 function read() {
   try {
-    return JSON.parse(localStorage.getItem(key) || "null") ?? initial;
+    const saved = JSON.parse(localStorage.getItem(key) || "null");
+    if (!saved) return initial;
+    return saved.priceVersion === 2
+      ? saved
+      : { ...saved, priceVersion: 2, p: migratePrices(saved.p) };
   } catch {
     return initial;
   }
@@ -273,7 +281,7 @@ export default function App() {
               </>
             )}
             <p>
-              {list.length} recipes · Estimated for {people} ·{" "}
+              {list.length} recipes · NCR estimates for {people} ·{" "}
               <button onClick={() => navigate(3)}>Edit prices</button>
             </p>
             <div className="grid">
@@ -409,18 +417,33 @@ export default function App() {
             {tab === 3 && (
               <>
                 <p>
-                  Sample palengke estimates only. Enter your local peso prices
-                  per unit.
+                  Metro Manila ·{" "}
+                  <a
+                    href="https://www.da.gov.ph/wp-content/uploads/2026/12/Weekly-Average-Prices-December-7-13-2026.pdf"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    DA averages, Dec 7–13, 2026
+                  </a>
+                  . Piece weights are estimates. Edit prices to match your
+                  market.
                 </p>
                 {Object.entries(p).map(([k, v]) => (
                   <label key={k} className="row">
-                    <strong>{k}</strong>
-                    <span>₱ per {units[k][0]}</span>
+                    <strong>
+                      {k}
+                      <small>
+                        {v !== prices[k]
+                          ? "Custom"
+                          : (market[k]?.[1] ?? "Sample estimate")}
+                      </small>
+                    </strong>
+                    <span>₱/{scale(k) === 1000 ? "kg" : units[k][0]}</span>
                     <input
                       type="number"
                       min="0"
                       step=".01"
-                      value={v || ""}
+                      value={Number((v * scale(k)).toFixed(2)) || ""}
                       placeholder="0"
                       onChange={(e) =>
                         update({
@@ -428,7 +451,8 @@ export default function App() {
                             ...p,
                             [k]: Math.max(
                               0,
-                              Math.round(+e.target.value * 100) / 100,
+                              Math.round(+e.target.value * 100) /
+                                (100 * scale(k)),
                             ),
                           },
                         })
@@ -447,9 +471,10 @@ export default function App() {
           </>
         )}
         <footer>
-          Estimated prices only · Water, salt and side dishes excluded. Whole
-          items round up per meal. Changing servings or meals resets shopping
-          checks. Saved on this device.
+          Metro Manila · Dec 7–13, 2026 DA averages and sample estimates ·
+          Ingredient portions only, not full packs · Water, salt and side dishes
+          excluded. Whole items round up per meal. Changing servings or meals
+          resets shopping checks. Saved on this device.
         </footer>
       </main>
       <dialog ref={modal}>
